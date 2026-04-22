@@ -1,0 +1,57 @@
+[gd_scene format=3 uid="uid://bhgxph840al44"]
+
+[ext_resource type="Script" path="res://scripts/rain_particles.gd" id="1_rain_script"]
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_qk7vf"]
+emission_shape = 3
+emission_box_extents = Vector3(3, 2, 3)
+direction = Vector3(0.14815943, -0.9877295, 0.049386475)
+spread = 4.0
+initial_velocity_min = 5.0
+initial_velocity_max = 10.0
+gravity = Vector3(0, 0, 0)
+color = Color(0.82, 0.9, 1, 0.38)
+
+[sub_resource type="Curve" id="Curve_0eafv"]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(0.85, 0.45), 0.0, 0.0, 0, 0, Vector2(1, 0.1), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_madmp"]
+transparency = 1
+cull_mode = 2
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.82, 0.9, 1, 0.38)
+billboard_mode = 3
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+use_particle_trails = true
+
+[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_81lky"]
+material = SubResource("StandardMaterial3D_madmp")
+shape = 0
+size = 0.004
+sections = 6
+section_length = 0.016666668
+curve = SubResource("Curve_0eafv")
+
+[node name="Rain" type="GPUParticles3D" unique_id=1329363943]
+transform = Transform3D(0.99999636, 0, 0, 0, 0.99999636, 0, 0, 0, 1, 6.3453317, 4.9560003, 0.2623136)
+cast_shadow = 0
+amount = 10000
+lifetime = 2.0
+preprocess = 2.0
+fixed_fps = 60
+visibility_aabb = AABB(-3, -2, -3, 6, 11.5, 6)
+trail_enabled = true
+trail_lifetime = 0.01
+process_material = SubResource("ParticleProcessMaterial_qk7vf")
+draw_pass_1 = SubResource("RibbonTrailMesh_81lky")
+script = ExtResource("1_rain_script")
+amount_value = 10000
+lifetime_value = 2.0
+area_extents = Vector3(3, 2, 3)
+speed_min = 5.0
+speed_max = 10.0
+follow_camera = false

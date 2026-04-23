@@ -1,29 +1,32 @@
 @tool
-extends GPUParticles3D
+extends CanvasLayer
 
 @export_group("Rain")
 @export_range(100, 10000, 50) var amount_value: int = 2200:
 	set(value):
 		amount_value = value
 		_apply_settings()
-@export_range(0.5, 10.0, 0.1) var lifetime_value: float = 1.6:
+@export_range(0.5, 10.0, 0.1) var lifetime_value: float = 1.4:
 	set(value):
 		lifetime_value = value
 		_apply_settings()
-@export var area_extents: Vector3 = Vector3(9.0, 2.0, 14.0):
+@export var coverage_margin: Vector2 = Vector2(160.0, 220.0):
 	set(value):
-		area_extents = value
+		coverage_margin = value
 		_apply_settings()
-@export var follow_offset: Vector3 = Vector3(0.0, 7.5, 0.0)
-@export var rain_direction: Vector3 = Vector3(0.15, -1.0, 0.05):
+@export_range(1.0, 120.0, 1.0) var emission_band_height: float = 18.0:
 	set(value):
-		rain_direction = value
+		emission_band_height = value
 		_apply_settings()
-@export_range(1.0, 60.0, 0.5) var speed_min: float = 20.0:
+@export var fall_direction: Vector2 = Vector2(-0.08, 1.0):
+	set(value):
+		fall_direction = value
+		_apply_settings()
+@export_range(50.0, 2000.0, 10.0) var speed_min: float = 900.0:
 	set(value):
 		speed_min = value
 		_apply_settings()
-@export_range(1.0, 80.0, 0.5) var speed_max: float = 28.0:
+@export_range(50.0, 2500.0, 10.0) var speed_max: float = 1250.0:
 	set(value):
 		speed_max = value
 		_apply_settings()
@@ -31,109 +34,136 @@ extends GPUParticles3D
 	set(value):
 		opacity = value
 		_apply_settings()
-@export_group("Trail")
-@export_range(0.02, 1.0, 0.01) var trail_lifetime_value: float = 0.01:
+@export_range(1, 8, 1) var drop_width: int = 2:
 	set(value):
-		trail_lifetime_value = value
+		drop_width = value
 		_apply_settings()
-@export_range(0.001, 0.2, 0.001) var trail_width: float = 0.004:
+@export_range(6, 64, 1) var drop_height: int = 26:
 	set(value):
-		trail_width = value
-		_apply_settings()
-@export_range(2, 32, 1) var trail_sections: int = 6:
-	set(value):
-		trail_sections = value
-		_apply_settings()
-@export_range(1, 8, 1) var trail_section_segments: int = 3:
-	set(value):
-		trail_section_segments = value
-		_apply_settings()
-@export var cross_section: bool = false:
-	set(value):
-		cross_section = value
+		drop_height = value
 		_apply_settings()
 
-@export_group("Follow")
-@export var follow_camera: bool = true
-@export var camera_path: NodePath
+@export_group("Viewport")
+@export var auto_fit_viewport: bool = true
+@export var canvas_layer_index: int = 1:
+	set(value):
+		canvas_layer_index = value
+		layer = value
+		_apply_settings()
 
-var _target_camera: Camera3D
+var _last_viewport_size: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
-	_target_camera = get_node_or_null(camera_path) as Camera3D
-	if _target_camera == null:
-		_target_camera = get_node_or_null("../Camera3D") as Camera3D
 	_apply_settings()
-	_update_follow()
+	_update_layout(true)
 
 func _process(_delta: float) -> void:
-	if not follow_camera:
-		return
-	if Engine.is_editor_hint() and _target_camera == null:
-		_target_camera = get_node_or_null(camera_path) as Camera3D
-		if _target_camera == null:
-			_target_camera = get_node_or_null("../Camera3D") as Camera3D
-	_update_follow()
+	if auto_fit_viewport:
+		_update_layout()
 
 func _apply_settings() -> void:
-	amount = amount_value
-	lifetime = lifetime_value
-	preprocess = lifetime_value
-	fixed_fps = 60
-	interpolate = true
-	fract_delta = true
-	local_coords = false
-	emitting = true
-	draw_passes = 1
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	trail_enabled = true
-	trail_lifetime = trail_lifetime_value
-	visibility_aabb = AABB(-area_extents, area_extents * 2.0 + Vector3(0.0, follow_offset.y, 0.0))
-	process_material = _build_process_material()
-	draw_pass_1 = _build_ribbon_mesh()
+	layer = canvas_layer_index
+	var particles := _get_particles()
+	if particles == null:
+		return
 
-func _build_process_material() -> ParticleProcessMaterial:
+	particles.amount = amount_value
+	particles.lifetime = lifetime_value
+	particles.preprocess = lifetime_value
+	particles.fixed_fps = 60
+	particles.interpolate = true
+	particles.fract_delta = true
+	particles.local_coords = false
+	particles.one_shot = false
+	particles.explosiveness = 0.0
+	particles.randomness = 0.2
+	particles.emitting = true
+	particles.texture = _build_drop_texture()
+	particles.process_material = _build_process_material(_get_viewport_size())
+
+	_update_layout(true)
+
+func _update_layout(force: bool = false) -> void:
+	var viewport_size := _get_viewport_size()
+	if not force and viewport_size == _last_viewport_size:
+		return
+	_last_viewport_size = viewport_size
+
+	var particles := _get_particles()
+	if particles == null:
+		return
+
+	particles.position = Vector2(viewport_size.x * 0.5, -coverage_margin.y)
+	particles.visibility_rect = Rect2(
+		Vector2(-viewport_size.x * 0.5 - coverage_margin.x, -coverage_margin.y - drop_height * 2.0),
+		Vector2(
+			viewport_size.x + coverage_margin.x * 2.0,
+			viewport_size.y + coverage_margin.y * 2.0 + drop_height * 4.0
+		)
+	)
+	particles.process_material = _build_process_material(viewport_size)
+
+func _build_process_material(viewport_size: Vector2) -> ParticleProcessMaterial:
+	var direction := _get_safe_direction()
 	var material := ParticleProcessMaterial.new()
 	material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	material.emission_box_extents = area_extents
-	material.direction = rain_direction.normalized()
-	material.spread = 4.0
+	material.emission_box_extents = Vector3(viewport_size.x * 0.5 + coverage_margin.x, emission_band_height, 0.0)
+	material.direction = Vector3(direction.x, direction.y, 0.0)
+	material.spread = 2.0
 	material.gravity = Vector3.ZERO
 	material.initial_velocity_min = min(speed_min, speed_max)
 	material.initial_velocity_max = max(speed_min, speed_max)
 	material.scale_min = 1.0
 	material.scale_max = 1.0
-	material.color = Color(0.82, 0.9, 1.0, opacity)
+	material.color = Color(1.0, 1.0, 1.0, 1.0)
 	return material
 
-func _build_ribbon_mesh() -> RibbonTrailMesh:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	material.albedo_color = Color(0.82, 0.9, 1.0, opacity)
-	material.vertex_color_use_as_albedo = true
-	material.use_particle_trails = true
+func _build_drop_texture() -> Texture2D:
+	var safe_height: int = max(drop_height, 6)
+	var safe_width: int = max(drop_width, 1)
+	var direction := _get_safe_direction()
+	var horizontal_shift: int = int(ceil(abs(direction.x / max(abs(direction.y), 0.001)) * float(safe_height - 1)))
+	var texture_width: int = safe_width + horizontal_shift * 2
+	var image := Image.create(texture_width, safe_height, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.0, 0.0, 0.0, 0.0))
 
-	var curve := Curve.new()
-	curve.add_point(Vector2(0.0, 1.0))
-	curve.add_point(Vector2(0.85, 0.45))
-	curve.add_point(Vector2(1.0, 0.1))
+	var x_offset: float = direction.x / max(abs(direction.y), 0.001) * float(safe_height - 1)
+	var center_x: float = float(texture_width - 1) * 0.5 - x_offset * 0.5
 
-	var mesh := RibbonTrailMesh.new()
-	mesh.size = trail_width
-	mesh.sections = trail_sections
-	mesh.section_segments = trail_section_segments
-	mesh.section_length = trail_lifetime_value * max(speed_min, speed_max) / max(float(trail_sections), 1.0)
-	mesh.shape = RibbonTrailMesh.SHAPE_CROSS if cross_section else RibbonTrailMesh.SHAPE_FLAT
-	mesh.curve = curve
-	mesh.material = material
-	return mesh
+	for y in range(safe_height):
+		var t: float = float(y) / float(max(safe_height - 1, 1))
+		var alpha: float = _drop_alpha(t) * opacity
+		var line_x: float = center_x + x_offset * t
+		for x in range(texture_width):
+			var distance: float = abs((float(x) + 0.5) - line_x)
+			var half_width: float = max(float(safe_width) * 0.5, 0.5)
+			if distance > half_width:
+				continue
+			var edge: float = 1.0 - distance / half_width
+			image.set_pixel(x, y, Color(0.82, 0.9, 1.0, alpha * edge))
 
-func _update_follow() -> void:
-	if not follow_camera:
-		return
-	if _target_camera == null:
-		return
-	global_position = _target_camera.global_position + follow_offset
+	return ImageTexture.create_from_image(image)
+
+func _drop_alpha(t: float) -> float:
+	if t < 0.15:
+		return lerpf(0.0, 0.35, t / 0.15)
+	if t < 0.75:
+		return lerpf(0.35, 1.0, (t - 0.15) / 0.6)
+	return lerpf(1.0, 0.0, (t - 0.75) / 0.25)
+
+func _get_particles() -> GPUParticles2D:
+	return get_node_or_null("Particles") as GPUParticles2D
+
+func _get_viewport_size() -> Vector2:
+	var viewport := get_viewport()
+	if viewport == null:
+		return Vector2(1280.0, 720.0)
+	var viewport_size := viewport.get_visible_rect().size
+	if viewport_size == Vector2.ZERO:
+		return Vector2(1280.0, 720.0)
+	return viewport_size
+
+func _get_safe_direction() -> Vector2:
+	if fall_direction.length_squared() <= 0.0001:
+		return Vector2.DOWN
+	return fall_direction.normalized()
